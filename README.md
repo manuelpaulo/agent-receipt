@@ -25,21 +25,35 @@ python3 agent_receipt.py --demo
 
 ```text
 ┌──────────────────────────────────────────────────────────┐
-│                      🧾  AGENT RECEIPT                    │
+│                     🧾  AGENT RECEIPT                     │
 │                       demo session                       │
 ├──────────────────────────────────────────────────────────┤
-│ Turns                                           7        │
-│ Input tokens                                195,600      │
-│ Output tokens                                 5,980      │
-│ Estimated cost                                $0.68      │
-│ Waste score                                   18/100     │
+│ Turns                                                  7 │
+│ Input tokens                                     195,600 │
+│ Output tokens                                      5,980 │
+│ Total tokens                                     201,580 │
+│ Est. API cost (if pay-per-token)                   $0.68 │
+│ Waste score                                       18/100 │
+│ Models                                claude-sonnet-4 ×5 │
 ├──────────────────────────────────────────────────────────┤
-│ MOST EXPENSIVE TURNS                                     │
-│ #7 assistant Found it: the session cookie was  48,300 tok │
-│ ...                                                      │
-│ WHERE IT BURNED                                          │
+│ MOST EXPENSIVE TURNS                                    │
+│ #7 assistant Found it: the session     48,300 tok  $0.17 │
+│ #4 assistant                           43,500 tok  $0.15 │
+│ #6 assistant                           45,860 tok  $0.15 │
+│ #5 assistant                           44,600 tok  $0.14 │
+│ #2 assistant Running the test suit     19,320 tok  $0.07 │
+├──────────────────────────────────────────────────────────┤
+│ TOOL CALLS                                              │
+│ Read                                                  ×3 │
+│ Bash                                                  ×1 │
+├──────────────────────────────────────────────────────────┤
+│ WHERE IT BURNED                                         │
 │ 🔁 Loop: Read called with the same input ×3              │
-│ 🐘 Giant tool output in turn #3: 24,137 chars            │
+│ 🐘 Giant tool output in turn #3: 24,137 chars entered    │
+│    the context                                          │
+├──────────────────────────────────────────────────────────┤
+│          Local only · no telemetry · no API key          │
+│                 github.com/agent-receipt                 │
 └──────────────────────────────────────────────────────────┘
 ```
 

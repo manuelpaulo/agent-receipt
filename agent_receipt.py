@@ -339,7 +339,7 @@ def render_markdown(r: Receipt) -> str:
         f"**Source:** `{r.source}`  ",
         f"**Turns:** {len(r.turns):,} · **Tokens:** {r.input_tokens + r.output_tokens:,} "
         f"({r.input_tokens:,} in / {r.output_tokens:,} out) · "
-        f"**Estimated cost:** {_money(r.total_cost)} · **Waste score:** {r.waste_score()}/100",
+        f"**Est. API cost (if pay-per-token):** {_money(r.total_cost)} · **Waste score:** {r.waste_score()}/100",
         "",
         "## Most expensive turns",
         "",
