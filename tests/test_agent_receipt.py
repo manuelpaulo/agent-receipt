@@ -74,3 +74,18 @@ def test_codex_rollout(tmp_path):
     assert sum(t.output_tokens for t in turns) == 500
     assert any(t.model == "gpt-5-codex" for t in turns)
     assert any("shell" in t.tools for t in turns)
+
+
+def test_opencode_export(tmp_path):
+    import json as _json
+    log = tmp_path / "opencode.json"
+    log.write_text(_json.dumps({"info": {"id": "ses_1"}, "messages": [
+        {"info": {"role": "assistant", "modelID": "claude-sonnet-4",
+                  "tokens": {"input": 1500, "output": 800, "cache": {"read": 9000, "write": 0}}},
+         "parts": [{"type": "text", "text": "Running"},
+                   {"type": "tool", "tool": "bash", "state": {"status": "completed", "input": {"command": "pytest"}, "output": "ok"}}]},
+    ]}))
+    turns = load_turns(log)
+    assert sum(t.input_tokens for t in turns) == 1500
+    assert sum(t.output_tokens for t in turns) == 800
+    assert any("bash" in t.tools for t in turns)

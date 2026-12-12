@@ -2,8 +2,8 @@
 
 **Your coding agent wasted your quota, your context and your time. Here's the receipt.**
 
-`agent-receipt` reads your local coding-agent session logs (Claude Code, Codex,
-OpenCode and generic JSONL) and prints a shareable receipt showing exactly
+`agent-receipt` reads your local coding-agent session logs (Claude Code JSONL,
+Codex rollout JSONL, OpenCode export JSON, and generic JSONL with usage fields) and prints a shareable receipt showing exactly
 where your quota, context and time went — even on a flat subscription, where
 waste doesn't cost you dollars, it costs you usage limits, context quality
 and waiting time:
@@ -53,7 +53,7 @@ python3 agent_receipt.py --demo
 │    the context                                          │
 ├──────────────────────────────────────────────────────────┤
 │          Local only · no telemetry · no API key          │
-│                 github.com/agent-receipt                 │
+│           github.com/manuelpaulo/agent-receipt           │
 └──────────────────────────────────────────────────────────┘
 ```
 
@@ -65,6 +65,10 @@ python3 agent_receipt.py ~/.claude/projects/my-project/session.jsonl
 
 # Codex sessions live in ~/.codex/sessions/<year>/<month>/<day>/rollout-*.jsonl
 python3 agent_receipt.py ~/.codex/sessions/2026/12/12/rollout-....jsonl
+
+# OpenCode: export a session first, then read the export
+opencode export <sessionID> > opencode-session.json
+python3 agent_receipt.py opencode-session.json
 
 # Save a Markdown receipt to share in an issue or PR
 python3 agent_receipt.py session.jsonl --md receipt.md
@@ -96,7 +100,7 @@ of that visible in one command, with a receipt worth screenshotting.
 
 - Claude Code JSONL session logs (`message.usage`, `tool_use`, `tool_result`)
 - Codex rollout JSONL (`~/.codex/sessions/.../rollout-*.jsonl`, `token_count` / `last_token_usage`, `function_call` / `function_call_output`)
-- OpenCode style JSONL (generic `usage`, tool calls and outputs)
+- OpenCode session export JSON (`opencode export <sessionID>`, `info.tokens`, tool parts) — not the OpenCode SQLite database directly
 - Any JSON/JSONL with `input_tokens`/`output_tokens` or
   `prompt_tokens`/`completion_tokens`
 

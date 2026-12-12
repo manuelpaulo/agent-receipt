@@ -2,8 +2,8 @@
 """
 agent-receipt — see where your coding agent wasted your quota, context and time.
 
-Reads local coding-agent session logs (Claude Code / Codex / OpenCode style
-JSONL, plus generic JSON/JSONL) and prints a shareable receipt:
+Reads local coding-agent session logs (Claude Code JSONL, Codex rollout
+JSONL, OpenCode export JSON, plus generic JSON/JSONL with usage fields) and prints a shareable receipt:
 total tokens, estimated cost, most expensive turns, tool-call loops,
 giant tool outputs entering the context, and failed calls.
 
@@ -128,8 +128,10 @@ def parse_record(index: int, record: dict) -> Turn:
     turn.timestamp = str(record.get("timestamp") or record.get("ts") or record.get("time") or "")
     message = record.get("message") if isinstance(record.get("message"), dict) else {}
     payload = record.get("payload") if isinstance(record.get("payload"), dict) else {}
-    turn.role = str(message.get("role") or payload.get("role") or record.get("role") or record.get("type") or "")
-    turn.model = str(message.get("model") or payload.get("model") or record.get("model") or "")
+    # OpenCode export: {"info": {role, modelID, tokens{...}}, "parts": [...]}
+    info = record.get("info") if isinstance(record.get("info"), dict) else {}
+    turn.role = str(message.get("role") or payload.get("role") or info.get("role") or record.get("role") or record.get("type") or "")
+    turn.model = str(message.get("model") or payload.get("model") or info.get("modelID") or record.get("model") or record.get("modelID") or "")
 
     usage = {}
     for node in _walk(record):
@@ -143,13 +145,21 @@ def parse_record(index: int, record: dict) -> Turn:
         if isinstance(u, dict) and any(k in u for k in ("input_tokens", "output_tokens", "prompt_tokens", "completion_tokens")):
             usage = u
             break
-    turn.input_tokens = _as_int(usage.get("input_tokens") or usage.get("prompt_tokens"))
-    turn.output_tokens = _as_int(usage.get("output_tokens") or usage.get("completion_tokens"))
-    turn.cache_read_tokens = _as_int(usage.get("cache_read_input_tokens") or usage.get("cache_read_tokens") or usage.get("cached_input_tokens"))
-    turn.cache_write_tokens = _as_int(usage.get("cache_creation_input_tokens") or usage.get("cache_write_tokens"))
+        # OpenCode: tokens {input, output, reasoning, cache{read, write}}
+        u = node.get("tokens")
+        if isinstance(u, dict) and any(k in u for k in ("input", "output")):
+            usage = u
+            break
+    turn.input_tokens = _as_int(usage.get("input_tokens") or usage.get("prompt_tokens") or usage.get("input"))
+    turn.output_tokens = _as_int(usage.get("output_tokens") or usage.get("completion_tokens") or usage.get("output"))
+    cache = usage.get("cache") if isinstance(usage.get("cache"), dict) else {}
+    turn.cache_read_tokens = _as_int(usage.get("cache_read_input_tokens") or usage.get("cache_read_tokens") or usage.get("cached_input_tokens") or cache.get("read"))
+    turn.cache_write_tokens = _as_int(usage.get("cache_creation_input_tokens") or usage.get("cache_write_tokens") or cache.get("write"))
 
     content = message.get("content", payload.get("content", record.get("content", "")))
     text = _text_of(content)
+    if not text and isinstance(record.get("parts"), list):
+        text = "\n".join(str(part.get("text") or "") for part in record["parts"] if isinstance(part, dict) and part.get("type") == "text")
     turn.text_chars = len(text)
     turn.preview = " ".join(text.split())[:90]
 
@@ -166,6 +176,16 @@ def parse_record(index: int, record: dict) -> Turn:
             out = _text_of(node.get("content") or node.get("output") or "")
             turn.tool_output_chars += len(out)
             if node.get("is_error") or node.get("error"):
+                turn.errors += 1
+        if ntype == "tool" and isinstance(node.get("state"), dict):
+            # OpenCode tool part: {type:"tool", tool:"bash", state:{input, output, status}}
+            name = str(node.get("tool") or "tool")
+            state = node["state"]
+            sig_src = name + ":" + json.dumps(state.get("input") or "", sort_keys=True, default=str)
+            turn.tools.append(name)
+            turn.tool_signatures.append(hashlib.sha1(sig_src.encode("utf-8", "ignore")).hexdigest()[:10] + f" {name}")
+            turn.tool_output_chars += len(_text_of(state.get("output") or ""))
+            if state.get("status") == "error":
                 turn.errors += 1
         if node.get("is_error") is True or (isinstance(node.get("error"), (str, dict)) and node.get("error")):
             # Counted once above for tool results; count standalone errors too.
@@ -344,7 +364,7 @@ def render_text(r: Receipt) -> str:
                 out.append("│ " + (prefix + chunk).ljust(w - 2) + "│")
     out.append("├" + line + "┤")
     out.append("│" + "Local only · no telemetry · no API key".center(w) + "│")
-    out.append("│" + "github.com/agent-receipt".center(w) + "│")
+    out.append("│" + "github.com/manuelpaulo/agent-receipt".center(w) + "│")
     out.append("└" + line + "┘")
     return "\n".join(out)
 
@@ -422,7 +442,7 @@ def main(argv: list[str] | None = None) -> int:
         prog="agent-receipt",
         description="See where your coding agent wasted your quota, context and time. Local only, no telemetry, no API key.",
     )
-    parser.add_argument("path", nargs="?", help="Session log (.jsonl or .json) from Claude Code / Codex / OpenCode")
+    parser.add_argument("path", nargs="?", help="Session log: Claude Code/Codex .jsonl, OpenCode export .json, or generic JSON/JSONL")
     parser.add_argument("--demo", action="store_true", help="Print a receipt for a built-in demo session")
     parser.add_argument("--md", metavar="FILE", help="Also write a Markdown receipt to FILE")
     parser.add_argument("--json", action="store_true", help="Print JSON instead of the receipt")

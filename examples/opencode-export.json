@@ -1,0 +1,4 @@
+{"info":{"id":"ses_123","title":"test"},"messages":[
+ {"info":{"id":"msg_1","role":"user","modelID":"claude-sonnet-4"},"parts":[{"type":"text","text":"run tests"}]},
+ {"info":{"id":"msg_2","role":"assistant","modelID":"claude-sonnet-4","providerID":"anthropic","cost":0.01,"tokens":{"input":1500,"output":800,"reasoning":100,"cache":{"read":9000,"write":0}}},"parts":[{"type":"text","text":"Running"},{"type":"tool","tool":"bash","state":{"status":"completed","input":{"command":"pytest"},"output":"ok"}}]}
+]}
