@@ -1,4 +1,4 @@
-# 🧾 Claude Code Receipt
+# 🧾 Coding Agent Receipt
 
 **Your coding agent wasted your quota, your context and your time. Here's the receipt.**
 
