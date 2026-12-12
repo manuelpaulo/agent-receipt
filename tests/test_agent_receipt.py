@@ -134,3 +134,18 @@ def test_no_token_log_is_na_everywhere(tmp_path):
     data = receipt_dict(receipt)
     assert data["total_tokens"] is None
     assert data["estimated_cost_usd"] is None
+
+
+def test_receipt_box_alignment():
+    import unicodedata
+    from agent_receipt import Receipt, Turn, render_text
+    def width(t):
+        return sum(2 if unicodedata.east_asian_width(c) in ("W", "F") or ord(c) >= 0x1F300
+                   else 0 if unicodedata.combining(c) else 1 for c in t)
+    turn = Turn(index=1, role="assistant", model="claude-sonnet-4",
+                input_tokens=1000, output_tokens=100,
+                tools=["Read"] * 3,
+                tool_signatures=["abc Read"] * 3,
+                tool_output_chars=9000, preview="hi")
+    out = render_text(Receipt(source="demo", turns=[turn]))
+    assert len({width(line) for line in out.splitlines()}) == 1

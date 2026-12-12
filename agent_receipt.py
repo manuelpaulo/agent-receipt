@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import unicodedata
 import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
@@ -372,17 +373,46 @@ def _duration(seconds: float) -> str:
     return f"{secs}s"
 
 
+def _disp_width(text: str) -> int:
+    """Terminal display width: emoji / East-Asian wide chars take 2 columns."""
+    width = 0
+    for ch in text:
+        if unicodedata.combining(ch):
+            continue
+        if unicodedata.east_asian_width(ch) in ("W", "F") or ord(ch) >= 0x1F300:
+            width += 2
+        else:
+            width += 1
+    return width
+
+
+def _pad(text: str, width: int, align: str = "left") -> str:
+    gap = max(0, width - _disp_width(text))
+    if align == "right":
+        return " " * gap + text
+    if align == "center":
+        left = gap // 2
+        return " " * left + text + " " * (gap - left)
+    return text + " " * gap
+
+
+def _truncate(text: str, width: int) -> str:
+    while _disp_width(text) > width:
+        text = text[:-1]
+    return text
+
+
 def render_text(r: Receipt) -> str:
     w = 58
     line = "─" * w
     out = []
     out.append("┌" + line + "┐")
-    out.append("│" + "🧾  AGENT RECEIPT".center(w) + "│")
-    out.append("│" + r.source[:w].center(w) + "│")
+    out.append("│" + _pad("🧾  AGENT RECEIPT", w, "center") + "│")
+    out.append("│" + _pad(_truncate(r.source, w), w, "center") + "│")
     out.append("├" + line + "┤")
 
     def row(label: str, value: str) -> None:
-        out.append("│ " + label.ljust(34) + value.rjust(w - 36) + " │")
+        out.append("│ " + _pad(_truncate(label, 34), 34) + _pad(value, w - 36, "right") + " │")
 
     row("Turns", f"{len(r.turns):,}")
     if r.input_tokens + r.output_tokens == 0:
@@ -397,10 +427,10 @@ def render_text(r: Receipt) -> str:
     if r.duration_seconds is not None:
         row("Session span", _duration(r.duration_seconds))
     if r.models:
-        row("Models", ", ".join(f"{m} ×{n}" for m, n in r.models.most_common(3))[:22])
+        row("Models", _truncate(", ".join(f"{m} ×{n}" for m, n in r.models.most_common(3)), 22))
     if any(t.total_tokens for t in r.expensive):
         out.append("├" + line + "┤")
-        out.append("│ " + "MOST EXPENSIVE TURNS".ljust(w - 2) + "│")
+        out.append("│ " + _pad("MOST EXPENSIVE TURNS", w - 2) + " │")
     for t in r.expensive:
         if t.total_tokens == 0 and t.cost(r.price_in, r.price_out) == 0:
             continue
@@ -408,7 +438,7 @@ def render_text(r: Receipt) -> str:
         row(label[:34], f"{t.total_tokens:,} tok  {_money(t.cost(r.price_in, r.price_out))}")
     if r.tool_counts:
         out.append("├" + line + "┤")
-        out.append("│ " + "TOOL CALLS".ljust(w - 2) + "│")
+        out.append("│ " + _pad("TOOL CALLS", w - 2) + " │")
         for name, n in r.tool_counts.most_common(8):
             row(name[:34], f"×{n}")
     warnings = []
@@ -420,16 +450,16 @@ def render_text(r: Receipt) -> str:
         warnings.append(f"💥 {r.errors} failed/error call(s)")
     if warnings:
         out.append("├" + line + "┤")
-        out.append("│ " + "WHERE IT BURNED".ljust(w - 2) + "│")
+        out.append("│ " + _pad("WHERE IT BURNED", w - 2) + " │")
         import textwrap
 
         for warn in warnings:
             for i, chunk in enumerate(textwrap.wrap(warn, width=w - 4) or [""]):
                 prefix = "" if i == 0 else "   "
-                out.append("│ " + (prefix + chunk).ljust(w - 2) + "│")
+                out.append("│ " + _pad(_truncate(prefix + chunk, w - 2), w - 2) + " │")
     out.append("├" + line + "┤")
-    out.append("│" + "Local only · no telemetry · no API key".center(w) + "│")
-    out.append("│" + "github.com/manuelpaulo/agent-receipt".center(w) + "│")
+    out.append("│" + _pad("Local only · no telemetry · no API key", w, "center") + "│")
+    out.append("│" + _pad("github.com/manuelpaulo/agent-receipt", w, "center") + "│")
     out.append("└" + line + "┘")
     return "\n".join(out)
 
