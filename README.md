@@ -112,10 +112,6 @@ of that visible in one command, with a receipt worth screenshotting.
 API cost figures are estimates from public list prices, for pay-per-token users; override them with
 `--price-input` / `--price-output` for your plan.
 
-## Topics
-
-`ai-agent` · `claude-code` · `codex` · `llm` · `token-usage` ·
-`developer-tools` · `cli` · `cost-optimization`
 
 ## License
 
