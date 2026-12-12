@@ -1,0 +1,450 @@
+#!/usr/bin/env python3
+"""
+agent-receipt — see exactly where your coding agent burned your tokens.
+
+Reads local coding-agent session logs (Claude Code / Codex / OpenCode style
+JSONL, plus generic JSON/JSONL) and prints a shareable receipt:
+total tokens, estimated cost, most expensive turns, tool-call loops,
+giant tool outputs entering the context, and failed calls.
+
+Zero telemetry. No API key. No dependencies. Local only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import sys
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Iterable
+
+__version__ = "0.1.0"
+
+# Rough public list prices, USD per 1M tokens (input, output).
+# Estimates only — override with --price-input / --price-output.
+MODEL_PRICES: list[tuple[str, float, float]] = [
+    ("claude-opus", 15.0, 75.0),
+    ("claude-sonnet", 3.0, 15.0),
+    ("claude-haiku", 0.8, 4.0),
+    ("claude", 3.0, 15.0),
+    ("gpt-5", 1.25, 10.0),
+    ("gpt-4o-mini", 0.15, 0.60),
+    ("gpt-4o", 2.50, 10.0),
+    ("gpt-4", 30.0, 60.0),
+    ("o1", 15.0, 60.0),
+    ("o3", 2.0, 8.0),
+    ("gemini", 1.25, 10.0),
+    ("deepseek", 0.27, 1.10),
+]
+DEFAULT_PRICE = (3.0, 15.0)
+
+
+def price_for(model: str | None) -> tuple[float, float]:
+    if model:
+        m = model.lower()
+        for needle, pin, pout in MODEL_PRICES:
+            if needle in m:
+                return pin, pout
+    return DEFAULT_PRICE
+
+
+@dataclass
+class Turn:
+    index: int
+    timestamp: str = ""
+    role: str = ""
+    model: str = ""
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    text_chars: int = 0
+    tools: list[str] = field(default_factory=list)
+    tool_signatures: list[str] = field(default_factory=list)
+    tool_output_chars: int = 0
+    errors: int = 0
+    preview: str = ""
+
+    @property
+    def total_tokens(self) -> int:
+        return self.input_tokens + self.output_tokens
+
+    def cost(self, price_in: float | None = None, price_out: float | None = None) -> float:
+        pin, pout = price_for(self.model)
+        if price_in is not None:
+            pin = price_in
+        if price_out is not None:
+            pout = price_out
+        # Cache reads are usually ~10% of input price; writes ~125%.
+        return (
+            self.input_tokens * pin
+            + self.cache_read_tokens * pin * 0.1
+            + self.cache_write_tokens * pin * 1.25
+            + self.output_tokens * pout
+        ) / 1_000_000
+
+
+def _as_int(value: Any) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _text_of(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for item in content:
+            if isinstance(item, dict):
+                if isinstance(item.get("text"), str):
+                    parts.append(item["text"])
+                elif isinstance(item.get("content"), (str, list)):
+                    parts.append(_text_of(item["content"]))
+            elif isinstance(item, str):
+                parts.append(item)
+        return "\n".join(parts)
+    if isinstance(content, dict):
+        return _text_of(content.get("text") or content.get("content") or "")
+    return ""
+
+
+def _walk(obj: Any) -> Iterable[dict]:
+    if isinstance(obj, dict):
+        yield obj
+        for v in obj.values():
+            yield from _walk(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from _walk(v)
+
+
+def parse_record(index: int, record: dict) -> Turn:
+    turn = Turn(index=index)
+    turn.timestamp = str(record.get("timestamp") or record.get("ts") or record.get("time") or "")
+    message = record.get("message") if isinstance(record.get("message"), dict) else {}
+    turn.role = str(message.get("role") or record.get("role") or record.get("type") or "")
+    turn.model = str(message.get("model") or record.get("model") or "")
+
+    usage = {}
+    for node in _walk(record):
+        u = node.get("usage")
+        if isinstance(u, dict) and any(k in u for k in ("input_tokens", "output_tokens", "prompt_tokens", "completion_tokens")):
+            usage = u
+            break
+    turn.input_tokens = _as_int(usage.get("input_tokens") or usage.get("prompt_tokens"))
+    turn.output_tokens = _as_int(usage.get("output_tokens") or usage.get("completion_tokens"))
+    turn.cache_read_tokens = _as_int(usage.get("cache_read_input_tokens") or usage.get("cache_read_tokens"))
+    turn.cache_write_tokens = _as_int(usage.get("cache_creation_input_tokens") or usage.get("cache_write_tokens"))
+
+    content = message.get("content", record.get("content", ""))
+    text = _text_of(content)
+    turn.text_chars = len(text)
+    turn.preview = " ".join(text.split())[:90]
+
+    # Tool uses / calls and tool results, in Claude Code and generic shapes.
+    for node in _walk(record):
+        ntype = str(node.get("type") or "")
+        if ntype in ("tool_use", "tool_call", "function_call") or ("name" in node and "input" in node and ntype):
+            name = str(node.get("name") or node.get("tool") or "tool")
+            payload = node.get("input") or node.get("arguments") or node.get("args") or ""
+            sig_src = name + ":" + (payload if isinstance(payload, str) else json.dumps(payload, sort_keys=True, default=str))
+            turn.tools.append(name)
+            turn.tool_signatures.append(hashlib.sha1(sig_src.encode("utf-8", "ignore")).hexdigest()[:10] + f" {name}")
+        if ntype in ("tool_result", "tool_output", "function_call_output"):
+            out = _text_of(node.get("content") or node.get("output") or "")
+            turn.tool_output_chars += len(out)
+            if node.get("is_error") or node.get("error"):
+                turn.errors += 1
+        if node.get("is_error") is True or (isinstance(node.get("error"), (str, dict)) and node.get("error")):
+            # Counted once above for tool results; count standalone errors too.
+            if ntype not in ("tool_result", "tool_output", "function_call_output"):
+                turn.errors += 1
+    # De-duplicate identical tool entries created by nested walking.
+    seen: set[str] = set()
+    tools, sigs = [], []
+    for name, sig in zip(turn.tools, turn.tool_signatures):
+        if sig not in seen:
+            seen.add(sig)
+            tools.append(name)
+            sigs.append(sig)
+    turn.tools, turn.tool_signatures = tools, sigs
+    return turn
+
+
+def load_turns(path: Path) -> list[Turn]:
+    raw = path.read_text(encoding="utf-8", errors="ignore").strip()
+    records: list[dict] = []
+    if not raw:
+        return []
+    # JSON array / object
+    if raw[0] in "[{":
+        try:
+            data = json.loads(raw)
+            if isinstance(data, list):
+                records = [r for r in data if isinstance(r, dict)]
+            elif isinstance(data, dict):
+                for key in ("messages", "turns", "events", "session"):
+                    if isinstance(data.get(key), list):
+                        records = [r for r in data[key] if isinstance(r, dict)]
+                        break
+                else:
+                    records = [data]
+        except json.JSONDecodeError:
+            records = []
+    if not records:
+        for line in raw.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                obj = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(obj, dict):
+                records.append(obj)
+    return [parse_record(i + 1, r) for i, r in enumerate(records)]
+
+
+@dataclass
+class Receipt:
+    source: str
+    turns: list[Turn]
+    price_in: float | None = None
+    price_out: float | None = None
+
+    @property
+    def input_tokens(self) -> int:
+        return sum(t.input_tokens for t in self.turns)
+
+    @property
+    def output_tokens(self) -> int:
+        return sum(t.output_tokens for t in self.turns)
+
+    @property
+    def total_cost(self) -> float:
+        return sum(t.cost(self.price_in, self.price_out) for t in self.turns)
+
+    @property
+    def models(self) -> Counter:
+        return Counter(t.model for t in self.turns if t.model)
+
+    @property
+    def tool_counts(self) -> Counter:
+        c: Counter = Counter()
+        for t in self.turns:
+            c.update(t.tools)
+        return c
+
+    @property
+    def loops(self) -> list[tuple[str, int]]:
+        c: Counter = Counter()
+        for t in self.turns:
+            c.update(t.tool_signatures)
+        return [(sig, n) for sig, n in c.most_common() if n >= 3]
+
+    @property
+    def giant_outputs(self) -> list[Turn]:
+        return sorted((t for t in self.turns if t.tool_output_chars >= 8000),
+                      key=lambda t: t.tool_output_chars, reverse=True)
+
+    @property
+    def errors(self) -> int:
+        return sum(t.errors for t in self.turns)
+
+    @property
+    def expensive(self) -> list[Turn]:
+        return sorted(self.turns, key=lambda t: t.cost(self.price_in, self.price_out), reverse=True)[:5]
+
+    def waste_score(self) -> int:
+        """0-100, higher = more obvious waste. A shareable hook, not science."""
+        score = 0
+        score += min(40, sum(n - 2 for _, n in self.loops) * 8)
+        score += min(30, len(self.giant_outputs) * 10)
+        score += min(20, self.errors * 5)
+        if self.turns and self.expensive and self.total_cost > 0:
+            top_share = self.expensive[0].cost(self.price_in, self.price_out) / self.total_cost
+            if top_share > 0.35:
+                score += 10
+        return min(100, score)
+
+
+def _money(x: float) -> str:
+    return f"${x:,.2f}" if x >= 0.01 else f"${x:.4f}"
+
+
+def render_text(r: Receipt) -> str:
+    w = 58
+    line = "─" * w
+    out = []
+    out.append("┌" + line + "┐")
+    out.append("│" + "🧾  AGENT RECEIPT".center(w) + "│")
+    out.append("│" + r.source[:w].center(w) + "│")
+    out.append("├" + line + "┤")
+
+    def row(label: str, value: str) -> None:
+        out.append("│ " + label.ljust(34) + value.rjust(w - 36) + " │")
+
+    row("Turns", f"{len(r.turns):,}")
+    row("Input tokens", f"{r.input_tokens:,}")
+    row("Output tokens", f"{r.output_tokens:,}")
+    row("Total tokens", f"{r.input_tokens + r.output_tokens:,}")
+    row("Estimated cost", _money(r.total_cost))
+    row("Waste score", f"{r.waste_score()}/100")
+    if r.models:
+        row("Models", ", ".join(f"{m} ×{n}" for m, n in r.models.most_common(3))[:22])
+    out.append("├" + line + "┤")
+    out.append("│ " + "MOST EXPENSIVE TURNS".ljust(w - 2) + "│")
+    for t in r.expensive:
+        if t.total_tokens == 0 and t.cost(r.price_in, r.price_out) == 0:
+            continue
+        label = f"#{t.index} {t.role or 'turn'} {t.preview[:24]}"
+        row(label[:34], f"{t.total_tokens:,} tok  {_money(t.cost(r.price_in, r.price_out))}")
+    if r.tool_counts:
+        out.append("├" + line + "┤")
+        out.append("│ " + "TOOL CALLS".ljust(w - 2) + "│")
+        for name, n in r.tool_counts.most_common(8):
+            row(name[:34], f"×{n}")
+    warnings = []
+    for sig, n in r.loops:
+        warnings.append(f"🔁 Loop: {sig.split(' ', 1)[-1]} called with the same input ×{n}")
+    for t in r.giant_outputs[:5]:
+        warnings.append(f"🐘 Giant tool output in turn #{t.index}: {t.tool_output_chars:,} chars entered the context")
+    if r.errors:
+        warnings.append(f"💥 {r.errors} failed/error call(s)")
+    if warnings:
+        out.append("├" + line + "┤")
+        out.append("│ " + "WHERE IT BURNED".ljust(w - 2) + "│")
+        import textwrap
+
+        for warn in warnings:
+            for i, chunk in enumerate(textwrap.wrap(warn, width=w - 4) or [""]):
+                prefix = "" if i == 0 else "   "
+                out.append("│ " + (prefix + chunk).ljust(w - 2) + "│")
+    out.append("├" + line + "┤")
+    out.append("│" + "Local only · no telemetry · no API key".center(w) + "│")
+    out.append("│" + "github.com/agent-receipt".center(w) + "│")
+    out.append("└" + line + "┘")
+    return "\n".join(out)
+
+
+def render_markdown(r: Receipt) -> str:
+    lines = [
+        "# 🧾 Agent Receipt",
+        "",
+        f"**Source:** `{r.source}`  ",
+        f"**Turns:** {len(r.turns):,} · **Tokens:** {r.input_tokens + r.output_tokens:,} "
+        f"({r.input_tokens:,} in / {r.output_tokens:,} out) · "
+        f"**Estimated cost:** {_money(r.total_cost)} · **Waste score:** {r.waste_score()}/100",
+        "",
+        "## Most expensive turns",
+        "",
+        "| Turn | Role | Tokens | Est. cost | Preview |",
+        "|---:|---|---:|---:|---|",
+    ]
+    for t in r.expensive:
+        if t.total_tokens == 0:
+            continue
+        preview = t.preview.replace("|", "\\|")
+        lines.append(f"| #{t.index} | {t.role} | {t.total_tokens:,} | {_money(t.cost(r.price_in, r.price_out))} | {preview} |")
+    if r.tool_counts:
+        lines += ["", "## Tool calls", ""]
+        lines += [f"- `{name}` ×{n}" for name, n in r.tool_counts.most_common()]
+    warnings = []
+    for sig, n in r.loops:
+        warnings.append(f"- 🔁 Loop: `{sig.split(' ', 1)[-1]}` called with the same input ×{n}")
+    for t in r.giant_outputs[:5]:
+        warnings.append(f"- 🐘 Giant tool output in turn #{t.index}: {t.tool_output_chars:,} chars")
+    if r.errors:
+        warnings.append(f"- 💥 {r.errors} failed/error call(s)")
+    if warnings:
+        lines += ["", "## Where it burned", ""] + warnings
+    lines += ["", "_Generated locally with agent-receipt. No telemetry, no API key._", ""]
+    return "\n".join(lines)
+
+
+def receipt_dict(r: Receipt) -> dict:
+    return {
+        "source": r.source,
+        "turns": len(r.turns),
+        "input_tokens": r.input_tokens,
+        "output_tokens": r.output_tokens,
+        "total_tokens": r.input_tokens + r.output_tokens,
+        "estimated_cost_usd": round(r.total_cost, 6),
+        "waste_score": r.waste_score(),
+        "models": dict(r.models),
+        "tool_calls": dict(r.tool_counts),
+        "loops": [{"signature": s, "count": n} for s, n in r.loops],
+        "giant_tool_outputs": [{"turn": t.index, "chars": t.tool_output_chars} for t in r.giant_outputs],
+        "errors": r.errors,
+        "most_expensive_turns": [
+            {"turn": t.index, "role": t.role, "model": t.model, "tokens": t.total_tokens,
+             "estimated_cost_usd": round(t.cost(r.price_in, r.price_out), 6), "preview": t.preview}
+            for t in r.expensive if t.total_tokens
+        ],
+    }
+
+
+DEMO = """\
+{"type":"user","timestamp":"2026-12-12T09:00:00Z","message":{"role":"user","content":"Fix the failing tests and ship it"}}
+{"type":"assistant","timestamp":"2026-12-12T09:00:20Z","message":{"role":"assistant","model":"claude-sonnet-4","usage":{"input_tokens":18400,"output_tokens":920},"content":[{"type":"text","text":"Running the test suite first."},{"type":"tool_use","name":"Bash","input":{"command":"pytest -q"}}]}}
+{"type":"user","timestamp":"2026-12-12T09:01:00Z","message":{"role":"user","content":[{"type":"tool_result","content":"FAILED tests/test_api.py::test_login - AssertionError ... (imagine 24000 chars of logs here)"}]}}
+{"type":"assistant","timestamp":"2026-12-12T09:01:30Z","message":{"role":"assistant","model":"claude-sonnet-4","usage":{"input_tokens":42100,"output_tokens":1400},"content":[{"type":"tool_use","name":"Read","input":{"file_path":"src/api.py"}}]}}
+{"type":"assistant","timestamp":"2026-12-12T09:02:00Z","message":{"role":"assistant","model":"claude-sonnet-4","usage":{"input_tokens":43800,"output_tokens":800},"content":[{"type":"tool_use","name":"Read","input":{"file_path":"src/api.py"}}]}}
+{"type":"assistant","timestamp":"2026-12-12T09:02:30Z","message":{"role":"assistant","model":"claude-sonnet-4","usage":{"input_tokens":45100,"output_tokens":760},"content":[{"type":"tool_use","name":"Read","input":{"file_path":"src/api.py"}}]}}
+{"type":"assistant","timestamp":"2026-12-12T09:03:00Z","message":{"role":"assistant","model":"claude-sonnet-4","usage":{"input_tokens":46200,"output_tokens":2100},"content":[{"type":"text","text":"Found it: the session cookie was never set. Patching now."}]}}
+"""
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="agent-receipt",
+        description="See exactly where your coding agent burned your tokens. Local only, no telemetry, no API key.",
+    )
+    parser.add_argument("path", nargs="?", help="Session log (.jsonl or .json) from Claude Code / Codex / OpenCode")
+    parser.add_argument("--demo", action="store_true", help="Print a receipt for a built-in demo session")
+    parser.add_argument("--md", metavar="FILE", help="Also write a Markdown receipt to FILE")
+    parser.add_argument("--json", action="store_true", help="Print JSON instead of the receipt")
+    parser.add_argument("--price-input", type=float, default=None, help="USD per 1M input tokens (override)")
+    parser.add_argument("--price-output", type=float, default=None, help="USD per 1M output tokens (override)")
+    parser.add_argument("--version", action="version", version=f"agent-receipt {__version__}")
+    args = parser.parse_args(argv)
+
+    if args.demo:
+        turns = [parse_record(i + 1, json.loads(line)) for i, line in enumerate(DEMO.splitlines()) if line.strip()]
+        # Make the demo's giant output actually giant for the receipt.
+        for t in turns:
+            if t.tool_output_chars:
+                t.tool_output_chars = 24137
+        receipt = Receipt("demo session", turns, args.price_input, args.price_output)
+    elif args.path:
+        path = Path(args.path).expanduser()
+        if not path.is_file():
+            print(f"agent-receipt: file not found: {path}", file=sys.stderr)
+            return 2
+        turns = load_turns(path)
+        if not turns:
+            print(f"agent-receipt: no turns found in {path} (expected JSONL/JSON session log)", file=sys.stderr)
+            return 2
+        receipt = Receipt(path.name, turns, args.price_input, args.price_output)
+    else:
+        parser.print_help()
+        print("\nTry:  agent-receipt --demo")
+        return 0
+
+    if args.json:
+        print(json.dumps(receipt_dict(receipt), indent=2, ensure_ascii=False))
+    else:
+        print(render_text(receipt))
+    if args.md:
+        Path(args.md).write_text(render_markdown(receipt), encoding="utf-8")
+        print(f"\nMarkdown receipt written to {args.md}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

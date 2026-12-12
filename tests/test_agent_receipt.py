@@ -1,0 +1,61 @@
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from agent_receipt import Receipt, load_turns, main, parse_record, render_markdown, render_text
+
+
+def test_demo_runs(capsys):
+    assert main(["--demo"]) == 0
+    out = capsys.readouterr().out
+    assert "AGENT RECEIPT" in out
+    assert "Loop" in out
+    assert "Giant tool output" in out
+
+
+def test_parse_claude_code_turn():
+    record = {
+        "type": "assistant",
+        "message": {
+            "role": "assistant",
+            "model": "claude-sonnet-4",
+            "usage": {"input_tokens": 1000, "output_tokens": 200},
+            "content": [{"type": "tool_use", "name": "Read", "input": {"file_path": "a.py"}}],
+        },
+    }
+    turn = parse_record(1, record)
+    assert turn.input_tokens == 1000
+    assert turn.output_tokens == 200
+    assert turn.tools == ["Read"]
+    assert turn.cost() > 0
+
+
+def test_loop_and_giant_output(tmp_path):
+    path = tmp_path / "session.jsonl"
+    lines = []
+    for _ in range(3):
+        lines.append(json.dumps({
+            "message": {"role": "assistant", "model": "claude-sonnet-4",
+                        "usage": {"input_tokens": 5000, "output_tokens": 100},
+                        "content": [{"type": "tool_use", "name": "Read", "input": {"file_path": "x.py"}}]},
+        }))
+    lines.append(json.dumps({
+        "message": {"role": "user", "content": [{"type": "tool_result", "content": "x" * 9000, "is_error": True}]},
+    }))
+    path.write_text("\n".join(lines), encoding="utf-8")
+    receipt = Receipt("session.jsonl", load_turns(path))
+    assert receipt.loops and receipt.loops[0][1] == 3
+    assert receipt.giant_outputs
+    assert receipt.errors == 1
+    assert receipt.waste_score() > 0
+    assert "Agent Receipt" in render_markdown(receipt)
+    assert "AGENT RECEIPT" in render_text(receipt)
+
+
+def test_json_output(capsys):
+    assert main(["--demo", "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["total_tokens"] > 0
+    assert data["loops"]

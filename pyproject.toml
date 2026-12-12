@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-receipt"
+version = "0.1.0"
+description = "See exactly where your coding agent burned your tokens — a local receipt for Claude Code, Codex and OpenCode sessions."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+keywords = ["ai-agent", "claude-code", "codex", "llm", "token-usage", "developer-tools", "cli", "cost-optimization"]
+classifiers = [
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Topic :: Software Development :: Debuggers",
+]
+
+[project.scripts]
+agent-receipt = "agent_receipt:main"
+
+[tool.setuptools]
+py-modules = ["agent_receipt"]
