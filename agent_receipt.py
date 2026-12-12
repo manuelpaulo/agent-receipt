@@ -19,6 +19,7 @@ import json
 import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -286,7 +287,35 @@ class Receipt:
 
     @property
     def models(self) -> Counter:
-        return Counter(t.model for t in self.turns if t.model)
+        # Count a model on token-bearing turns: one agent turn is often split
+        # across several records (message, tool call, token_count), and the
+        # parser propagates the current model to all of them, so counting
+        # every record inflates the total. Fall back to assistant turns only
+        # when the log records no tokens at all.
+        counted = Counter(t.model for t in self.turns if t.model and t.total_tokens)
+        if counted:
+            return counted
+        return Counter(t.model for t in self.turns if t.model and t.role == "assistant")
+
+    @property
+    def duration_seconds(self) -> float | None:
+        """Wall-clock span between first and last timestamped record.
+
+        This is the session span, not pure agent waiting time: it includes
+        any time the human spent reading or typing between turns.
+        """
+        stamps = []
+        for t in self.turns:
+            if not t.timestamp:
+                continue
+            try:
+                stamps.append(datetime.fromisoformat(t.timestamp.replace("Z", "+00:00")))
+            except ValueError:
+                continue
+        if len(stamps) < 2:
+            return None
+        span = (max(stamps) - min(stamps)).total_seconds()
+        return span if span > 0 else None
 
     @property
     def tool_counts(self) -> Counter:
@@ -332,6 +361,17 @@ def _money(x: float) -> str:
     return f"${x:,.2f}" if x >= 0.01 else f"${x:.4f}"
 
 
+def _duration(seconds: float) -> str:
+    seconds = int(round(seconds))
+    hours, rem = divmod(seconds, 3600)
+    minutes, secs = divmod(rem, 60)
+    if hours:
+        return f"{hours}h {minutes:02d}m {secs:02d}s"
+    if minutes:
+        return f"{minutes}m {secs:02d}s"
+    return f"{secs}s"
+
+
 def render_text(r: Receipt) -> str:
     w = 58
     line = "─" * w
@@ -354,6 +394,8 @@ def render_text(r: Receipt) -> str:
         row("Total tokens", f"{r.input_tokens + r.output_tokens:,}")
         row("Est. API cost (if pay-per-token)", _money(r.total_cost))
     row("Waste score", f"{r.waste_score()}/100")
+    if r.duration_seconds is not None:
+        row("Session span", _duration(r.duration_seconds))
     if r.models:
         row("Models", ", ".join(f"{m} ×{n}" for m, n in r.models.most_common(3))[:22])
     if any(t.total_tokens for t in r.expensive):
@@ -393,13 +435,21 @@ def render_text(r: Receipt) -> str:
 
 
 def render_markdown(r: Receipt) -> str:
+    if r.input_tokens + r.output_tokens == 0:
+        # e.g. Antigravity transcripts log no tokens: say n/a, never 0/$0.
+        usage = "**Tokens:** n/a (not in log) · **Est. API cost (if pay-per-token):** n/a"
+    else:
+        usage = (
+            f"**Tokens:** {r.input_tokens + r.output_tokens:,} "
+            f"({r.input_tokens:,} in / {r.output_tokens:,} out) · "
+            f"**Est. API cost (if pay-per-token):** {_money(r.total_cost)}"
+        )
+    span = f" · **Session span:** {_duration(r.duration_seconds)}" if r.duration_seconds is not None else ""
     lines = [
         "# 🧾 Agent Receipt",
         "",
         f"**Source:** `{r.source}`  ",
-        f"**Turns:** {len(r.turns):,} · **Tokens:** {r.input_tokens + r.output_tokens:,} "
-        f"({r.input_tokens:,} in / {r.output_tokens:,} out) · "
-        f"**Est. API cost (if pay-per-token):** {_money(r.total_cost)} · **Waste score:** {r.waste_score()}/100",
+        f"**Turns:** {len(r.turns):,} · {usage} · **Waste score:** {r.waste_score()}/100{span}",
         "",
         "## Most expensive turns",
         "",
@@ -428,14 +478,17 @@ def render_markdown(r: Receipt) -> str:
 
 
 def receipt_dict(r: Receipt) -> dict:
+    has_tokens = (r.input_tokens + r.output_tokens) > 0
     return {
         "source": r.source,
         "turns": len(r.turns),
-        "input_tokens": r.input_tokens,
-        "output_tokens": r.output_tokens,
-        "total_tokens": r.input_tokens + r.output_tokens,
-        "estimated_cost_usd": round(r.total_cost, 6),
+        # null, not 0, when the log records no tokens (e.g. Antigravity)
+        "input_tokens": r.input_tokens if has_tokens else None,
+        "output_tokens": r.output_tokens if has_tokens else None,
+        "total_tokens": (r.input_tokens + r.output_tokens) if has_tokens else None,
+        "estimated_cost_usd": round(r.total_cost, 6) if has_tokens else None,
         "waste_score": r.waste_score(),
+        "session_span_seconds": r.duration_seconds,
         "models": dict(r.models),
         "tool_calls": dict(r.tool_counts),
         "loops": [{"signature": s, "count": n} for s, n in r.loops],

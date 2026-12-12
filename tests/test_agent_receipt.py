@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from agent_receipt import Receipt, load_turns, main, parse_record, render_markdown, render_text
+from agent_receipt import Receipt, load_turns, main, parse_record, receipt_dict, render_markdown, render_text
 
 
 def test_demo_runs(capsys):
@@ -103,3 +103,34 @@ def test_antigravity_transcript(tmp_path):
     assert any("run_command" in t.tools for t in turns)
     assert sum(t.total_tokens for t in turns) == 0  # Antigravity logs no tokens
     assert turns[0].preview == "run tests"
+
+
+def test_session_span_and_model_count(tmp_path):
+    log = tmp_path / "session.jsonl"
+    log.write_text("\n".join([
+        '{"timestamp":"2026-12-12T09:00:00Z","message":{"role":"user","content":"go"}}',
+        '{"timestamp":"2026-12-12T09:01:00Z","message":{"role":"assistant","model":"claude-sonnet-4","usage":{"input_tokens":100,"output_tokens":10},"content":[{"type":"tool_use","name":"Read","input":{"file_path":"a.py"}}]}}',
+        '{"timestamp":"2026-12-12T09:03:30Z","message":{"role":"user","content":[{"type":"tool_result","content":"ok"}]}}',
+    ]))
+    receipt = Receipt("session.jsonl", load_turns(log))
+    assert receipt.duration_seconds == 210
+    assert "Session span" in render_text(receipt)
+    assert "3m 30s" in render_text(receipt)
+    # The propagated model on the user/tool-result record must not inflate the count.
+    assert receipt.models["claude-sonnet-4"] == 1
+    assert receipt_dict(receipt)["session_span_seconds"] == 210
+
+
+def test_no_token_log_is_na_everywhere(tmp_path):
+    log = tmp_path / "transcript.jsonl"
+    log.write_text("\n".join([
+        '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","created_at":"2026-12-12T10:00:00Z","content":"<USER_REQUEST>run tests</USER_REQUEST>"}',
+        '{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","created_at":"2026-12-12T10:00:05Z","tool_calls":[{"name":"run_command","args":{"command":"pytest"}}]}',
+    ]))
+    receipt = Receipt("transcript.jsonl", load_turns(log))
+    md = render_markdown(receipt)
+    assert "n/a (not in log)" in md
+    assert "$0" not in md
+    data = receipt_dict(receipt)
+    assert data["total_tokens"] is None
+    assert data["estimated_cost_usd"] is None

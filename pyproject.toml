@@ -5,11 +5,11 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "agent-receipt"
 version = "0.1.0"
-description = "See where your coding agent wasted your quota, context and time — a local receipt for Claude Code, Codex and OpenCode sessions."
+description = "See where your coding agent wasted your quota, context and time — a local receipt for Claude Code, Codex, OpenCode and Antigravity sessions."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
-keywords = ["ai-agent", "claude-code", "codex", "llm", "token-usage", "developer-tools", "cli", "cost-optimization"]
+keywords = ["ai-agent", "claude-code", "codex", "opencode", "antigravity", "llm", "token-usage", "developer-tools", "cli", "cost-optimization"]
 classifiers = [
   "Environment :: Console",
   "Intended Audience :: Developers",

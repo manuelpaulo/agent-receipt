@@ -10,6 +10,8 @@ waste doesn't cost you dollars, it costs you usage limits, context quality
 and waiting time:
 
 - total input/output tokens (and estimated API cost, if you pay per token)
+- session span, from the first to the last timestamped record (wall-clock,
+  including your own reading/typing time — not pure agent waiting time)
 - the most expensive turns
 - 🔁 tool-call loops (same tool, same input, again and again)
 - 🐘 giant tool outputs that flooded your context
@@ -26,7 +28,7 @@ python3 agent_receipt.py --demo
 
 ```text
 ┌──────────────────────────────────────────────────────────┐
-│                     🧾  AGENT RECEIPT                    │
+│                     🧾  AGENT RECEIPT                     │
 │                       demo session                       │
 ├──────────────────────────────────────────────────────────┤
 │ Turns                                                  7 │
@@ -35,23 +37,24 @@ python3 agent_receipt.py --demo
 │ Total tokens                                     201,580 │
 │ Est. API cost (if pay-per-token)                   $0.68 │
 │ Waste score                                       18/100 │
+│ Session span                                       3m 00s │
 │ Models                                claude-sonnet-4 ×5 │
 ├──────────────────────────────────────────────────────────┤
-│ MOST EXPENSIVE TURNS                                     │
+│ MOST EXPENSIVE TURNS                                    │
 │ #7 assistant Found it: the session     48,300 tok  $0.17 │
 │ #4 assistant                           43,500 tok  $0.15 │
 │ #6 assistant                           45,860 tok  $0.15 │
 │ #5 assistant                           44,600 tok  $0.14 │
 │ #2 assistant Running the test suit     19,320 tok  $0.07 │
 ├──────────────────────────────────────────────────────────┤
-│ TOOL CALLS                                               │
+│ TOOL CALLS                                              │
 │ Read                                                  ×3 │
 │ Bash                                                  ×1 │
 ├──────────────────────────────────────────────────────────┤
-│ WHERE IT BURNED                                          │
+│ WHERE IT BURNED                                         │
 │ 🔁 Loop: Read called with the same input ×3              │
 │ 🐘 Giant tool output in turn #3: 24,137 chars entered    │
-│    the context                                           │
+│    the context                                          │
 ├──────────────────────────────────────────────────────────┤
 │          Local only · no telemetry · no API key          │
 │           github.com/manuelpaulo/agent-receipt           │
@@ -112,6 +115,10 @@ of that visible in one command, with a receipt worth screenshotting.
 API cost figures are estimates from public list prices, for pay-per-token users; override them with
 `--price-input` / `--price-output` for your plan.
 
+## Topics
+
+`ai-agent` · `claude-code` · `codex` · `llm` · `token-usage` ·
+`developer-tools` · `cli` · `cost-optimization`
 
 ## License
 
