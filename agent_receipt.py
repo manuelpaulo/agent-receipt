@@ -3,7 +3,8 @@
 agent-receipt — see where your coding agent wasted your quota, context and time.
 
 Reads local coding-agent session logs (Claude Code JSONL, Codex rollout
-JSONL, OpenCode export JSON, plus generic JSON/JSONL with usage fields) and prints a shareable receipt:
+JSONL, OpenCode export JSON, Antigravity transcript JSONL, plus generic
+JSON/JSONL with usage fields) and prints a shareable receipt:
 total tokens, estimated cost, most expensive turns, tool-call loops,
 giant tool outputs entering the context, and failed calls.
 
@@ -125,12 +126,15 @@ def _walk(obj: Any) -> Iterable[dict]:
 
 def parse_record(index: int, record: dict) -> Turn:
     turn = Turn(index=index)
-    turn.timestamp = str(record.get("timestamp") or record.get("ts") or record.get("time") or "")
+    turn.timestamp = str(record.get("timestamp") or record.get("created_at") or record.get("ts") or record.get("time") or "")
     message = record.get("message") if isinstance(record.get("message"), dict) else {}
     payload = record.get("payload") if isinstance(record.get("payload"), dict) else {}
     # OpenCode export: {"info": {role, modelID, tokens{...}}, "parts": [...]}
     info = record.get("info") if isinstance(record.get("info"), dict) else {}
-    turn.role = str(message.get("role") or payload.get("role") or info.get("role") or record.get("role") or record.get("type") or "")
+    turn.role = str(message.get("role") or payload.get("role") or info.get("role") or record.get("role") or "")
+    if not turn.role:
+        # Antigravity transcript: source USER_EXPLICIT / MODEL / SYSTEM
+        turn.role = {"USER_EXPLICIT": "user", "MODEL": "assistant"}.get(str(record.get("source") or ""), str(record.get("type") or ""))
     turn.model = str(message.get("model") or payload.get("model") or info.get("modelID") or record.get("model") or record.get("modelID") or "")
 
     usage = {}
@@ -160,9 +164,23 @@ def parse_record(index: int, record: dict) -> Turn:
     text = _text_of(content)
     if not text and isinstance(record.get("parts"), list):
         text = "\n".join(str(part.get("text") or "") for part in record["parts"] if isinstance(part, dict) and part.get("type") == "text")
+    if "<USER_REQUEST>" in text and "</USER_REQUEST>" in text:
+        text = text.split("<USER_REQUEST>", 1)[1].split("</USER_REQUEST>", 1)[0].strip()
     turn.text_chars = len(text)
     turn.preview = " ".join(text.split())[:90]
+    # Antigravity tool-result entries (SEARCH_WEB, RUN_COMMAND, VIEW_FILE, ...):
+    # MODEL entries that are neither planner responses nor user input.
+    if record.get("source") == "MODEL" and record.get("type") not in ("PLANNER_RESPONSE", "USER_INPUT") and text:
+        turn.tool_output_chars += len(text)
 
+    # Antigravity: PLANNER_RESPONSE entries carry tool_calls [{name, args}]
+    if isinstance(record.get("tool_calls"), list):
+        for call in record["tool_calls"]:
+            if isinstance(call, dict) and call.get("name"):
+                name = str(call["name"])
+                sig_src = name + ":" + json.dumps(call.get("args") or "", sort_keys=True, default=str)
+                turn.tools.append(name)
+                turn.tool_signatures.append(hashlib.sha1(sig_src.encode("utf-8", "ignore")).hexdigest()[:10] + f" {name}")
     # Tool uses / calls and tool results, in Claude Code and generic shapes.
     for node in _walk(record):
         ntype = str(node.get("type") or "")
@@ -327,15 +345,20 @@ def render_text(r: Receipt) -> str:
         out.append("│ " + label.ljust(34) + value.rjust(w - 36) + " │")
 
     row("Turns", f"{len(r.turns):,}")
-    row("Input tokens", f"{r.input_tokens:,}")
-    row("Output tokens", f"{r.output_tokens:,}")
-    row("Total tokens", f"{r.input_tokens + r.output_tokens:,}")
-    row("Est. API cost (if pay-per-token)", _money(r.total_cost))
+    if r.input_tokens + r.output_tokens == 0:
+        row("Tokens", "n/a (not in log)")
+        row("Est. API cost (if pay-per-token)", "n/a")
+    else:
+        row("Input tokens", f"{r.input_tokens:,}")
+        row("Output tokens", f"{r.output_tokens:,}")
+        row("Total tokens", f"{r.input_tokens + r.output_tokens:,}")
+        row("Est. API cost (if pay-per-token)", _money(r.total_cost))
     row("Waste score", f"{r.waste_score()}/100")
     if r.models:
         row("Models", ", ".join(f"{m} ×{n}" for m, n in r.models.most_common(3))[:22])
-    out.append("├" + line + "┤")
-    out.append("│ " + "MOST EXPENSIVE TURNS".ljust(w - 2) + "│")
+    if any(t.total_tokens for t in r.expensive):
+        out.append("├" + line + "┤")
+        out.append("│ " + "MOST EXPENSIVE TURNS".ljust(w - 2) + "│")
     for t in r.expensive:
         if t.total_tokens == 0 and t.cost(r.price_in, r.price_out) == 0:
             continue
@@ -442,7 +465,7 @@ def main(argv: list[str] | None = None) -> int:
         prog="agent-receipt",
         description="See where your coding agent wasted your quota, context and time. Local only, no telemetry, no API key.",
     )
-    parser.add_argument("path", nargs="?", help="Session log: Claude Code/Codex .jsonl, OpenCode export .json, or generic JSON/JSONL")
+    parser.add_argument("path", nargs="?", help="Session log: Claude Code/Codex/Antigravity .jsonl, OpenCode export .json, or generic JSON/JSONL")
     parser.add_argument("--demo", action="store_true", help="Print a receipt for a built-in demo session")
     parser.add_argument("--md", metavar="FILE", help="Also write a Markdown receipt to FILE")
     parser.add_argument("--json", action="store_true", help="Print JSON instead of the receipt")

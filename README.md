@@ -3,7 +3,8 @@
 **Your coding agent wasted your quota, your context and your time. Here's the receipt.**
 
 `agent-receipt` reads your local coding-agent session logs (Claude Code JSONL,
-Codex rollout JSONL, OpenCode export JSON, and generic JSONL with usage fields) and prints a shareable receipt showing exactly
+Codex rollout JSONL, OpenCode export JSON, Antigravity transcript JSONL,
+and generic JSONL with usage fields) and prints a shareable receipt showing exactly
 where your quota, context and time went — even on a flat subscription, where
 waste doesn't cost you dollars, it costs you usage limits, context quality
 and waiting time:
@@ -70,6 +71,9 @@ python3 agent_receipt.py ~/.codex/sessions/2026/12/12/rollout-....jsonl
 opencode export <sessionID> > opencode-session.json
 python3 agent_receipt.py opencode-session.json
 
+# Google Antigravity (IDE / CLI): transcript under ~/.gemini/antigravity*/brain/
+python3 agent_receipt.py ~/.gemini/antigravity/brain/<uuid>/.system_generated/logs/transcript.jsonl
+
 # Save a Markdown receipt to share in an issue or PR
 python3 agent_receipt.py session.jsonl --md receipt.md
 
@@ -101,6 +105,7 @@ of that visible in one command, with a receipt worth screenshotting.
 - Claude Code JSONL session logs (`message.usage`, `tool_use`, `tool_result`)
 - Codex rollout JSONL (`~/.codex/sessions/.../rollout-*.jsonl`, `token_count` / `last_token_usage`, `function_call` / `function_call_output`)
 - OpenCode session export JSON (`opencode export <sessionID>`, `info.tokens`, tool parts) — not the OpenCode SQLite database directly
+- Google Antigravity transcript JSONL (`~/.gemini/antigravity*/brain/<uuid>/.system_generated/logs/transcript.jsonl`) — turns, tool calls, loops and giant tool outputs; the Antigravity transcript contains **no token counts and no model name**, so tokens/cost show as `n/a (not in log)`
 - Any JSON/JSONL with `input_tokens`/`output_tokens` or
   `prompt_tokens`/`completion_tokens`
 

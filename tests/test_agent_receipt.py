@@ -89,3 +89,17 @@ def test_opencode_export(tmp_path):
     assert sum(t.input_tokens for t in turns) == 1500
     assert sum(t.output_tokens for t in turns) == 800
     assert any("bash" in t.tools for t in turns)
+
+
+def test_antigravity_transcript(tmp_path):
+    log = tmp_path / "transcript.jsonl"
+    log.write_text("\n".join([
+        '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","content":"<USER_REQUEST>run tests</USER_REQUEST>"}',
+        '{"step_index":1,"source":"SYSTEM","type":"CONVERSATION_HISTORY"}',
+        '{"step_index":2,"source":"MODEL","type":"PLANNER_RESPONSE","tool_calls":[{"name":"run_command","args":{"command":"pytest"}}]}',
+        '{"step_index":3,"source":"MODEL","type":"RUN_COMMAND","content":"ok"}',
+    ]))
+    turns = load_turns(log)
+    assert any("run_command" in t.tools for t in turns)
+    assert sum(t.total_tokens for t in turns) == 0  # Antigravity logs no tokens
+    assert turns[0].preview == "run tests"
