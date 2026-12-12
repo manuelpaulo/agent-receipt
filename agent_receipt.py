@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-agent-receipt — see exactly where your coding agent burned your tokens.
+agent-receipt — see where your coding agent wasted your quota, context and time.
 
 Reads local coding-agent session logs (Claude Code / Codex / OpenCode style
 JSONL, plus generic JSON/JSONL) and prints a shareable receipt:
@@ -293,7 +293,7 @@ def render_text(r: Receipt) -> str:
     row("Input tokens", f"{r.input_tokens:,}")
     row("Output tokens", f"{r.output_tokens:,}")
     row("Total tokens", f"{r.input_tokens + r.output_tokens:,}")
-    row("Estimated cost", _money(r.total_cost))
+    row("Est. API cost (if pay-per-token)", _money(r.total_cost))
     row("Waste score", f"{r.waste_score()}/100")
     if r.models:
         row("Models", ", ".join(f"{m} ×{n}" for m, n in r.models.most_common(3))[:22])
@@ -403,7 +403,7 @@ DEMO = """\
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="agent-receipt",
-        description="See exactly where your coding agent burned your tokens. Local only, no telemetry, no API key.",
+        description="See where your coding agent wasted your quota, context and time. Local only, no telemetry, no API key.",
     )
     parser.add_argument("path", nargs="?", help="Session log (.jsonl or .json) from Claude Code / Codex / OpenCode")
     parser.add_argument("--demo", action="store_true", help="Print a receipt for a built-in demo session")

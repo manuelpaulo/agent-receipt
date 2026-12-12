@@ -1,12 +1,14 @@
 # 🧾 agent-receipt
 
-**Your coding agent spent your money. Here's the receipt.**
+**Your coding agent wasted your quota, your context and your time. Here's the receipt.**
 
 `agent-receipt` reads your local coding-agent session logs (Claude Code, Codex,
 OpenCode and generic JSONL) and prints a shareable receipt showing exactly
-where the tokens went:
+where your quota, context and time went — even on a flat subscription, where
+waste doesn't cost you dollars, it costs you usage limits, context quality
+and waiting time:
 
-- total input/output tokens and estimated cost
+- total input/output tokens (and estimated API cost, if you pay per token)
 - the most expensive turns
 - 🔁 tool-call loops (same tool, same input, again and again)
 - 🐘 giant tool outputs that flooded your context
@@ -66,10 +68,12 @@ agent-receipt --demo
 
 ## Why?
 
-Coding agents are amazing — and quietly expensive. One giant log dump, one
-loop re-reading the same file, one turn that balloons the context, and your
-budget is gone before you notice. `agent-receipt` makes that visible in one
-command, with a receipt worth screenshotting.
+Coding agents are amazing — and quietly wasteful. On a subscription you pay
+the same either way, but one giant log dump, one loop re-reading the same
+file, or one turn that balloons the context still burns your usage quota,
+forces context compaction, degrades the next answers and makes you wait.
+If you pay per token via API, it burns money too. `agent-receipt` makes all
+of that visible in one command, with a receipt worth screenshotting.
 
 ## Supported logs
 
@@ -78,7 +82,7 @@ command, with a receipt worth screenshotting.
 - Any JSON/JSONL with `input_tokens`/`output_tokens` or
   `prompt_tokens`/`completion_tokens`
 
-Cost figures are estimates from public list prices; override them with
+API cost figures are estimates from public list prices, for pay-per-token users; override them with
 `--price-input` / `--price-output` for your plan.
 
 ## Topics
