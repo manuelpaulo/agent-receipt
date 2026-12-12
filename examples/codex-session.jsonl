@@ -1,0 +1,6 @@
+{"timestamp":"2026-12-12T10:00:00Z","type":"session_meta","payload":{"id":"abc","cwd":"/tmp"}}
+{"timestamp":"2026-12-12T10:00:01Z","type":"turn_context","payload":{"model":"gpt-5-codex"}}
+{"timestamp":"2026-12-12T10:00:02Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Running tests"}]}}
+{"timestamp":"2026-12-12T10:00:03Z","type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{\"command\":[\"pytest\"]}","call_id":"1"}}
+{"timestamp":"2026-12-12T10:00:04Z","type":"response_item","payload":{"type":"function_call_output","call_id":"1","output":"ok"}}
+{"timestamp":"2026-12-12T10:00:05Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":12000,"cached_input_tokens":8000,"output_tokens":500,"reasoning_output_tokens":200,"total_tokens":12500},"last_token_usage":{"input_tokens":12000,"cached_input_tokens":8000,"output_tokens":500,"reasoning_output_tokens":200,"total_tokens":12500}}}}

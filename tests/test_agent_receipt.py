@@ -59,3 +59,18 @@ def test_json_output(capsys):
     data = json.loads(capsys.readouterr().out)
     assert data["total_tokens"] > 0
     assert data["loops"]
+
+
+def test_codex_rollout(tmp_path):
+    log = tmp_path / "rollout.jsonl"
+    log.write_text("\n".join([
+        '{"type":"session_meta","payload":{"id":"x"}}',
+        '{"type":"turn_context","payload":{"model":"gpt-5-codex"}}',
+        '{"type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{}"}}',
+        '{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":12000,"cached_input_tokens":8000,"output_tokens":500},"last_token_usage":{"input_tokens":12000,"cached_input_tokens":8000,"output_tokens":500}}}}',
+    ]))
+    turns = load_turns(log)
+    assert sum(t.input_tokens for t in turns) == 12000
+    assert sum(t.output_tokens for t in turns) == 500
+    assert any(t.model == "gpt-5-codex" for t in turns)
+    assert any("shell" in t.tools for t in turns)

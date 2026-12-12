@@ -127,21 +127,28 @@ def parse_record(index: int, record: dict) -> Turn:
     turn = Turn(index=index)
     turn.timestamp = str(record.get("timestamp") or record.get("ts") or record.get("time") or "")
     message = record.get("message") if isinstance(record.get("message"), dict) else {}
-    turn.role = str(message.get("role") or record.get("role") or record.get("type") or "")
-    turn.model = str(message.get("model") or record.get("model") or "")
+    payload = record.get("payload") if isinstance(record.get("payload"), dict) else {}
+    turn.role = str(message.get("role") or payload.get("role") or record.get("role") or record.get("type") or "")
+    turn.model = str(message.get("model") or payload.get("model") or record.get("model") or "")
 
     usage = {}
     for node in _walk(record):
+        # Codex rollout logs: event_msg/token_count with last_token_usage
+        # (per-turn; total_token_usage is cumulative, so never sum that).
+        u = node.get("last_token_usage")
+        if isinstance(u, dict) and any(k in u for k in ("input_tokens", "output_tokens")):
+            usage = u
+            break
         u = node.get("usage")
         if isinstance(u, dict) and any(k in u for k in ("input_tokens", "output_tokens", "prompt_tokens", "completion_tokens")):
             usage = u
             break
     turn.input_tokens = _as_int(usage.get("input_tokens") or usage.get("prompt_tokens"))
     turn.output_tokens = _as_int(usage.get("output_tokens") or usage.get("completion_tokens"))
-    turn.cache_read_tokens = _as_int(usage.get("cache_read_input_tokens") or usage.get("cache_read_tokens"))
+    turn.cache_read_tokens = _as_int(usage.get("cache_read_input_tokens") or usage.get("cache_read_tokens") or usage.get("cached_input_tokens"))
     turn.cache_write_tokens = _as_int(usage.get("cache_creation_input_tokens") or usage.get("cache_write_tokens"))
 
-    content = message.get("content", record.get("content", ""))
+    content = message.get("content", payload.get("content", record.get("content", "")))
     text = _text_of(content)
     turn.text_chars = len(text)
     turn.preview = " ".join(text.split())[:90]
@@ -207,7 +214,17 @@ def load_turns(path: Path) -> list[Turn]:
                 continue
             if isinstance(obj, dict):
                 records.append(obj)
-    return [parse_record(i + 1, r) for i, r in enumerate(records)]
+    turns: list[Turn] = []
+    current_model = ""
+    for r in records:
+        t = parse_record(len(turns) + 1, r)
+        if t.model:
+            current_model = t.model
+        elif current_model:
+            t.model = current_model
+        if t.total_tokens or t.tools or t.tool_output_chars or t.preview or t.errors:
+            turns.append(t)
+    return turns
 
 
 @dataclass

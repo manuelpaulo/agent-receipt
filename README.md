@@ -1,4 +1,4 @@
-# 🧾 Coding Agent Receipt
+# 🧾 agent-receipt
 
 **Your coding agent wasted your quota, your context and your time. Here's the receipt.**
 
@@ -25,7 +25,7 @@ python3 agent_receipt.py --demo
 
 ```text
 ┌──────────────────────────────────────────────────────────┐
-│                     🧾  AGENT RECEIPT                    │
+│                     🧾  AGENT RECEIPT                     │
 │                       demo session                       │
 ├──────────────────────────────────────────────────────────┤
 │ Turns                                                  7 │
@@ -36,21 +36,21 @@ python3 agent_receipt.py --demo
 │ Waste score                                       18/100 │
 │ Models                                claude-sonnet-4 ×5 │
 ├──────────────────────────────────────────────────────────┤
-│ MOST EXPENSIVE TURNS                                     │
+│ MOST EXPENSIVE TURNS                                    │
 │ #7 assistant Found it: the session     48,300 tok  $0.17 │
 │ #4 assistant                           43,500 tok  $0.15 │
 │ #6 assistant                           45,860 tok  $0.15 │
 │ #5 assistant                           44,600 tok  $0.14 │
 │ #2 assistant Running the test suit     19,320 tok  $0.07 │
 ├──────────────────────────────────────────────────────────┤
-│ TOOL CALLS                                               │
+│ TOOL CALLS                                              │
 │ Read                                                  ×3 │
 │ Bash                                                  ×1 │
 ├──────────────────────────────────────────────────────────┤
-│ WHERE IT BURNED                                          │
+│ WHERE IT BURNED                                         │
 │ 🔁 Loop: Read called with the same input ×3              │
 │ 🐘 Giant tool output in turn #3: 24,137 chars entered    │
-│    the context                                           │
+│    the context                                          │
 ├──────────────────────────────────────────────────────────┤
 │          Local only · no telemetry · no API key          │
 │                 github.com/agent-receipt                 │
@@ -62,6 +62,9 @@ python3 agent_receipt.py --demo
 ```bash
 # Claude Code sessions live in ~/.claude/projects/<project>/<session>.jsonl
 python3 agent_receipt.py ~/.claude/projects/my-project/session.jsonl
+
+# Codex sessions live in ~/.codex/sessions/<year>/<month>/<day>/rollout-*.jsonl
+python3 agent_receipt.py ~/.codex/sessions/2026/12/12/rollout-....jsonl
 
 # Save a Markdown receipt to share in an issue or PR
 python3 agent_receipt.py session.jsonl --md receipt.md
@@ -92,7 +95,8 @@ of that visible in one command, with a receipt worth screenshotting.
 ## Supported logs
 
 - Claude Code JSONL session logs (`message.usage`, `tool_use`, `tool_result`)
-- Codex / OpenCode style JSONL (generic `usage`, tool calls and outputs)
+- Codex rollout JSONL (`~/.codex/sessions/.../rollout-*.jsonl`, `token_count` / `last_token_usage`, `function_call` / `function_call_output`)
+- OpenCode style JSONL (generic `usage`, tool calls and outputs)
 - Any JSON/JSONL with `input_tokens`/`output_tokens` or
   `prompt_tokens`/`completion_tokens`
 
