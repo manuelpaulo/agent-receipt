@@ -20,6 +20,28 @@ and waiting time:
 
 Zero telemetry. No API key. No dependencies. Everything stays on your machine.
 
+## In plain words
+
+**The problem.** Your coding assistant works in long sessions and you never
+see where the effort went. It may read the same file again and again, pull a
+huge output into its memory, or fail at the same call several times — and the
+session just feels slow and expensive.
+
+**Why it matters.** Even on a flat subscription, waste is not free: it eats
+your usage limits, fills the assistant's context with noise, and costs you
+waiting time. If you pay per token, it also costs real money. You cannot fix
+what you cannot see.
+
+**What this repo does.** It reads the session log already saved on your
+machine and prints a receipt: how many tokens were used, which turns were the
+most expensive, where the assistant looped, which outputs flooded its context
+and which calls failed. Everything runs locally — no account, no API key,
+nothing is sent anywhere.
+
+**Who it is for.** Anyone who uses a coding assistant (Claude Code, Codex,
+OpenCode or Antigravity) and wants to know, in ten seconds, whether a session
+was well spent or wasted — and to show the receipt to others.
+
 ## Try it in 10 seconds
 
 ```bash
